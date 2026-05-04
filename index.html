@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <title>Pac-Man Pro - GitHub Edition</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #050505;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Press Start 2P', cursive;
+            overflow: hidden;
+        }
+        canvas {
+            border: 4px solid #222;
+            background-color: #000;
+            box-shadow: 0 0 20px rgba(33, 33, 255, 0.5);
+        }
+        .ui { margin-bottom: 20px; text-align: center; width: 400px; }
+        .stats { display: flex; justify-content: space-between; font-size: 12px; color: #ffff00; }
+        #overlay {
+            position: absolute;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            background: rgba(0,0,0,0.85);
+            padding: 20px;
+            border: 2px solid yellow;
+            z-index: 10;
+        }
+        button {
+            background: #ffff00;
+            border: none;
+            padding: 10px 20px;
+            font-family: 'Press Start 2P', cursive;
+            font-size: 10px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        button:hover { background: #ffae00; }
+        .msg { color: #ff0000; margin-bottom: 10px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+    <div class="ui">
+        <div class="stats">
+            <span>LVL: <span id="lvl">1</span></span>
+            <span>SCORE: <span id="score">0</span></span>
+        </div>
+    </div>
+
+    <div id="overlay">
+        <div class="msg">GAME OVER</div>
+        <button onclick="retryLevel()">RIPROVA LIVELLO</button>
+    </div>
+    
+    <canvas id="gameCanvas" width="380" height="380"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const lvlEl = document.getElementById('lvl');
+        const overlay = document.getElementById('overlay');
+
+        const TILE = 20;
+        let score = 0;
+        let level = 1;
+        let gameRunning = true;
+        let animationId;
+
+        // Mappa originale (0: puntino, 1: muro, 2: vuoto)
+        const MAP_LAYOUT = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,0,1,1,1,1,1,0,1,0,1,1,0,1],
+            [1,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],
+            [1,1,1,1,0,1,1,1,2,1,2,1,1,1,0,1,1,1,1],
+            [2,2,2,1,0,1,2,2,2,2,2,2,2,1,0,1,2,2,2],
+            [1,1,1,1,0,1,2,1,1,2,1,1,2,1,0,1,1,1,1],
+            [2,2,2,2,0,2,2,1,2,2,2,1,2,2,0,2,2,2,2],
+            [1,1,1,1,0,1,2,1,1,1,1,1,2,1,0,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,1,1,0,1,0,1,1,1,0,1,1,0,1],
+            [1,0,0,1,0,0,0,0,0,2,0,0,0,0,0,1,0,0,1],
+            [1,1,0,1,0,1,0,1,1,1,1,1,0,1,0,1,0,1,1],
+            [1,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],
+            [1,0,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        let currentMap = [];
+        let pacman, ghosts;
+
+        function initLevel() {
+            // Clona la mappa per poter mangiare i puntini senza distruggere l'originale
+            currentMap = MAP_LAYOUT.map(row => [...row]);
+            
+            pacman = { x: 9, y: 13, dx: 0, dy: 0, nextDx: 0, nextDy: 0, mouth: 0 };
+            
+            // Definisce i fantasmi (aumentano con il livello)
+            ghosts = [
+                { x: 9, y: 8, dx: 1, dy: 0, color: '#FF0000' }, // Blinky
+                { x: 9, y: 9, dx: -1, dy: 0, color: '#FFB8FF' } // Pinky
+            ];
+
+            if (level >= 2) ghosts.push({ x: 8, y: 9, dx: 0, dy: -1, color: '#00FFFF' }); // Inky
+            if (level >= 3) ghosts.push({ x: 10, y: 9, dx: 0, dy: 1, color: '#FFB852' }); // Clyde
+
+            gameRunning = true;
+            overlay.style.display = 'none';
+            lvlEl.innerText = level;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Disegna Mappa
+            for(let y=0; y<currentMap.length; y++) {
+                for(let x=0; x<currentMap[y].length; x++) {
+                    if(currentMap[y][x] === 1) {
+                        ctx.fillStyle = '#2121ff';
+                        ctx.fillRect(x*TILE + 2, y*TILE + 2, TILE - 4, TILE - 4);
+                    } else if(currentMap[y][x] === 0) {
+                        ctx.fillStyle = '#ffb8ae';
+                        ctx.beginPath();
+                        ctx.arc(x*TILE + TILE/2, y*TILE + TILE/2, 2, 0, Math.PI*2);
+                        ctx.fill();
+                    }
+                }
+            }
+
+            // Disegna Pac-Man
+            pacman.mouth = (pacman.mouth + 0.2) % 1;
+            ctx.fillStyle = '#ffff00';
+            ctx.beginPath();
+            let angle = Math.abs(Math.sin(pacman.mouth)) * 0.2;
+            ctx.arc(pacman.x*TILE + 10, pacman.y*TILE + 10, 8, (0.2 + angle) * Math.PI, (1.8 - angle) * Math.PI);
+            ctx.lineTo(pacman.x*TILE + 10, pacman.y*TILE + 10);
+            ctx.fill();
+
+            // Disegna Fantasmi
+            ghosts.forEach(g => {
+                ctx.fillStyle = g.color;
+                // Corpo
+                ctx.fillRect(g.x*TILE + 3, g.y*TILE + 3, TILE - 6, TILE - 6);
+                // Occhi semplici
+                ctx.fillStyle = "white";
+                ctx.fillRect(g.x*TILE + 5, g.y*TILE + 6, 4, 4);
+                ctx.fillRect(g.x*TILE + 11, g.y*TILE + 6, 4, 4);
+            });
+        }
+
+        function update() {
+            if(!gameRunning) return;
+
+            // Movimento Pacman
+            if (currentMap[pacman.y + pacman.nextDy][pacman.x + pacman.nextDx] !== 1) {
+                pacman.dx = pacman.nextDx;
+                pacman.dy = pacman.nextDy;
+            }
+            if (currentMap[pacman.y + pacman.dy][pacman.x + pacman.dx] !== 1) {
+                pacman.x += pacman.dx;
+                pacman.y += pacman.dy;
+            }
+
+            // Mangia
+            if(currentMap[pacman.y][pacman.x] === 0) {
+                currentMap[pacman.y][pacman.x] = 2;
+                score += 10;
+                scoreEl.innerText = score;
+            }
+
+            // Vittoria Livello
+            if (!currentMap.some(row => row.includes(0))) {
+                level++;
+                initLevel();
+            }
+
+            // IA Fantasmi migliorata
+            ghosts.forEach(g => {
+                let directions = [{x:1, y:0}, {x:-1, y:0}, {x:0, y:1}, {x:0, y:-1}];
+                
+                // Se colpisce un muro o incrocio, cambia direzione
+                if (currentMap[g.y + g.dy][g.x + g.dx] === 1 || Math.random() < 0.2) {
+                    let valid = directions.filter(d => currentMap[g.y + d.y][g.x + d.x] !== 1);
+                    // Prova a inseguire Pacman
+                    valid.sort((a, b) => {
+                        let distA = Math.hypot((g.x+a.x) - pacman.x, (g.y+a.y) - pacman.y);
+                        let distB = Math.hypot((g.x+b.x) - pacman.x, (g.y+b.y) - pacman.y);
+                        return distA - distB;
+                    });
+                    let choice = Math.random() < 0.6 ? valid[0] : valid[Math.floor(Math.random()*valid.length)];
+                    if(choice) { g.dx = choice.x; g.dy = choice.y; }
+                }
+                g.x += g.dx;
+                g.y += g.dy;
+
+                // Collisione mortale
+                if(g.x === pacman.x && g.y === pacman.y) {
+                    gameRunning = false;
+                    overlay.style.display = 'flex';
+                }
+            });
+        }
+
+        function retryLevel() {
+            initLevel();
+        }
+
+        window.addEventListener('keydown', e => {
+            if(e.key === 'ArrowUp')    { pacman.nextDx = 0; pacman.nextDy = -1; }
+            if(e.key === 'ArrowDown')  { pacman.nextDx = 0; pacman.nextDy = 1; }
+            if(e.key === 'ArrowLeft')  { pacman.nextDx = -1; pacman.nextDy = 0; }
+            if(e.key === 'ArrowRight') { pacman.nextDx = 1; pacman.nextDy = 0; }
+        });
+
+        function gameLoop() {
+            update();
+            draw();
+            setTimeout(() => {
+                requestAnimationFrame(gameLoop);
+            }, 140);
+        }
+
+        initLevel();
+        gameLoop();
+    </script>
+</body>
+</html>
